@@ -34,6 +34,49 @@ def test_compute(available_device):
     assert acc.compute() == 1.0
 
 
+def test_invalid_k():
+    with pytest.raises(TypeError, match=r"Argument k should be an integer"):
+        TopKCategoricalAccuracy(k=True)
+
+    with pytest.raises(TypeError, match=r"Argument k should be an integer"):
+        TopKCategoricalAccuracy(k=2.0)
+
+    with pytest.raises(ValueError, match=r"Argument k should be a positive integer"):
+        TopKCategoricalAccuracy(k=0)
+
+    with pytest.raises(ValueError, match=r"Argument k should be a positive integer"):
+        TopKCategoricalAccuracy(k=-1)
+
+
+def test_update_invalid_input():
+    y_pred = torch.tensor([[0.2, 0.4, 0.6, 0.8], [0.8, 0.6, 0.4, 0.2]])
+    y = torch.tensor([3, 0])
+
+    acc = TopKCategoricalAccuracy(k=2)
+    with pytest.raises(ValueError, match=r"y_pred should have 2 dimensions"):
+        acc.update((y_pred[0], y))
+
+    acc = TopKCategoricalAccuracy(k=5)
+    with pytest.raises(ValueError, match=r"k=5 is larger than the number of classes in y_pred: 4"):
+        acc.update((y_pred, y))
+
+    acc = TopKCategoricalAccuracy(k=2)
+    with pytest.raises(ValueError, match=r"y and y_pred must have compatible shapes"):
+        acc.update((y_pred, torch.tensor([3, 0, 1])))
+
+
+def test_update_target_shapes():
+    y_pred = torch.tensor([[0.2, 0.4, 0.6, 0.8], [0.8, 0.6, 0.4, 0.2]])
+
+    acc = TopKCategoricalAccuracy(k=2)
+    acc.update((y_pred, torch.tensor([3, 0])))
+    assert acc.compute() == 1.0
+
+    acc.reset()
+    acc.update((y_pred, torch.tensor([[3], [0]])))
+    assert acc.compute() == 1.0
+
+
 def top_k_accuracy(y_true, y_pred, k=5, normalize=True):
     import numpy as np
 

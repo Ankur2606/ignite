@@ -15,7 +15,8 @@ class TopKCategoricalAccuracy(Metric):
     - ``update`` must receive output of the form ``(y_pred, y)``.
 
     Args:
-        k: the k in “top-k”.
+        k: the k in “top-k”. It has to be a positive integer and cannot be larger than
+            the number of classes in ``y_pred``.
         output_transform: a callable that is used to transform the
             :class:`~ignite.engine.engine.Engine`'s ``process_function``'s output into the
             form expected by the metric. This can be useful if, for example, you have a multi-output model and
@@ -77,6 +78,10 @@ class TopKCategoricalAccuracy(Metric):
 
     .. versionchanged:: 0.5.1
         ``skip_unrolling`` argument is added.
+
+    .. versionchanged:: 0.6.1
+        ``k`` and the shapes of ``y_pred`` and ``y`` are validated, and invalid input
+        raises ``TypeError`` or ``ValueError`` instead of a low level torch error.
     """
 
     _state_dict_all_req_keys = ("_num_correct", "_num_examples")
@@ -88,6 +93,10 @@ class TopKCategoricalAccuracy(Metric):
         device: str | torch.device = torch.device("cpu"),
         skip_unrolling: bool = False,
     ) -> None:
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise TypeError(f"Argument k should be an integer, but given {type(k).__name__}")
+        if k < 1:
+            raise ValueError(f"Argument k should be a positive integer, but given {k}")
         super().__init__(output_transform, device=device, skip_unrolling=skip_unrolling)
         self._k = k
 
@@ -99,6 +108,14 @@ class TopKCategoricalAccuracy(Metric):
     @reinit__is_reduced
     def update(self, output: Sequence[torch.Tensor]) -> None:
         y_pred, y = output[0].detach(), output[1].detach()
+        if y_pred.ndimension() != 2:
+            raise ValueError(
+                f"y_pred should have 2 dimensions (batch_size, num_classes), but given {tuple(y_pred.shape)}"
+            )
+        if self._k > y_pred.shape[1]:
+            raise ValueError(f"k={self._k} is larger than the number of classes in y_pred: {y_pred.shape[1]}")
+        if y.numel() != y_pred.shape[0]:
+            raise ValueError("y and y_pred must have compatible shapes.")
         sorted_indices = torch.topk(y_pred, self._k, dim=1)[1]
         expanded_y = y.view(-1, 1).expand(-1, self._k)
         correct = torch.sum(torch.eq(sorted_indices, expanded_y), dim=1)
